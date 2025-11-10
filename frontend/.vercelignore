@@ -1,0 +1,16 @@
+node_modules
+.git
+.env
+.env.*
+*.log
+.DS_Store
+.vscode
+.idea
+coverage
+__tests__
+*.test.*
+*.spec.*
+src
+public
+*.zip
+frontend*.zip

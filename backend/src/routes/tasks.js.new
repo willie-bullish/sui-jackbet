@@ -1,0 +1,382 @@
+const express = require('express');
+const router = express.Router();
+const { User, Task } = require('../models');
+const { calculatePosition } = require('../utils');
+const { Op } = require('sequelize');
+const authenticateToken = require('../middleware/auth');
+const validateUserId = require('../middleware/validateUserId');
+
+// Middleware to check if user is admin
+const isAdmin = async (req, res, next) => {
+  try {
+    const user = await User.findByPk(req.user.id);
+    if (user && user.isAdmin) {
+      next();
+    } else {
+      res.status(403).json({ error: 'Unauthorized: Admin access required' });
+    }
+  } catch (error) {
+    console.error('Error checking admin status:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+// Complete a task
+router.post('/:taskId/complete', authenticateToken, validateUserId, async (req, res) => {
+  try {
+    console.log('Task completion request:', {
+      taskId: req.params.taskId,
+      userId: req.body.userId,
+      timestamp: new Date().toISOString()
+    });
+
+    const { userId, platform = null, username = null } = req.body;
+    
+    if (!userId) {
+      return res.status(400).json({ error: 'userId is required' });
+    }
+
+    // Find user and task
+    const user = await User.findByPk(userId);
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const task = await Task.findOne({
+      where: { 
+        user_id: userId,
+        task_id: req.params.taskId,
+        completed: false
+      }
+    });
+
+    if (!task) {
+      return res.status(404).json({ error: 'Task not found or already completed' });
+    }
+
+    // For daily tasks, check if already completed today
+    if (task.type === 'daily') {
+      const now = new Date();
+      const lastCheckin = user.last_daily_checkin ? new Date(user.last_daily_checkin) : null;
+      
+      // Get today's UTC midnight
+      const todayMidnight = new Date();
+      todayMidnight.setUTCHours(0, 0, 0, 0);
+      
+      // If last checkin was after today's UTC midnight, user has already claimed today
+      if (lastCheckin && lastCheckin >= todayMidnight) {
+        console.log('Daily task already claimed today:', {
+          lastCheckin: lastCheckin.toISOString(),
+          todayMidnight: todayMidnight.toISOString(),
+          now: now.toISOString()
+        });
+        return res.status(400).json({ 
+          error: 'Task cannot be claimed yet',
+          nextAvailable: new Date(todayMidnight.getTime() + 24 * 60 * 60 * 1000).toISOString()
+        });
+      }
+
+      // Set next claim time to tomorrow at UTC midnight
+      const tomorrow = new Date();
+      tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+      tomorrow.setUTCHours(0, 0, 0, 0);
+      
+      console.log('Completing daily task:', {
+        userId,
+        taskId: req.params.taskId,
+        xpReward: task.xp_reward,
+        nextClaimTime: tomorrow.toISOString()
+      });
+
+      await task.update({
+        completed: true,
+        next_claim_time: tomorrow
+      });
+
+      // Update user's lastDailyCheckin
+      await user.update({
+        last_daily_checkin: now
+      });
+    } else {
+      await task.update({
+        completed: true,
+        platform,
+        username
+      });
+    }
+
+    // Award XP
+    console.log('Awarding XP:', {
+      userId,
+      currentXp: user.xp,
+      xpReward: task.xp_reward,
+      newXp: user.xp + task.xp_reward
+    });
+
+    await user.increment('xp', { by: task.xp_reward });
+    await calculatePosition(userId);
+
+    // Return updated user data with tasks
+    const updatedUser = await User.findByPk(userId, {
+      include: [
+        {
+          model: Task,
+          attributes: ['id', 'task_id', 'type', 'completed', 'next_claim_time', 'platform', 'username', 'xp_reward']
+        }
+      ]
+    });
+    
+    console.log('Task completion successful:', {
+      userId,
+      taskId: req.params.taskId,
+      newXp: updatedUser.xp
+    });
+
+    res.json(updatedUser);
+  } catch (error) {
+    console.error('Error completing task:', error);
+    res.status(400).json({ error: error.message });
+  }
+});
+
+// Daily check-in endpoint
+router.post('/daily-checkin', authenticateToken, async (req, res) => {
+  try {
+    const { userId } = req.body;
+    
+    if (!userId) {
+      return res.status(400).json({ error: 'userId is required' });
+    }
+
+    // Find user
+    const user = await User.findByPk(userId);
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    // Check if user already completed daily check-in today
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    
+    if (user.lastDailyCheckin && new Date(user.lastDailyCheckin) >= today) {
+      return res.status(400).json({ 
+        error: 'Daily check-in already completed today',
+        nextAvailableTime: new Date(today.getTime() + 24 * 60 * 60 * 1000).toISOString()
+      });
+    }
+
+    // Find or create daily check-in task
+    const [task, created] = await Task.findOrCreate({
+      where: { 
+        userId: userId,
+        taskId: 'daily_checkin'
+      },
+      defaults: {
+        type: 'daily',
+        platform: 'app',
+        xpReward: 10,
+        completed: false
+      }
+    });
+
+    // Define spinner items with the same values as in the frontend
+    const spinnerItems = [
+      { value: 2, probability: 54.9 },
+      { value: 5, probability: 29 },
+      { value: 10, probability: 10 },
+      { value: 20, probability: 5 },
+      { value: 50, probability: 1 },
+      { value: 100, probability: 0.1 }
+    ];
+    
+    // Calculate spinner segment index based on probabilities
+    let randomValue = Math.random() * 100;
+    let spinnerSegmentIndex = 0;
+    let cumulativeProbability = 0;
+    
+    for (let i = 0; i < spinnerItems.length; i++) {
+      cumulativeProbability += spinnerItems[i].probability;
+      if (randomValue <= cumulativeProbability) {
+        spinnerSegmentIndex = i;
+        break;
+      }
+    }
+    
+    // Get the XP amount from the spinner items
+    const xpAmount = spinnerItems[spinnerSegmentIndex].value;
+
+    // Update user's XP and last daily check-in time
+    user.xp += xpAmount;
+    user.lastDailyCheckin = new Date();
+    await user.save();
+
+    // Mark task as completed
+    task.completed = true;
+    await task.save();
+
+    console.log(`User ${userId} completed daily check-in and earned ${xpAmount} XP`);
+    
+    return res.json({ 
+      success: true, 
+      message: 'Daily check-in completed successfully',
+      xpAwarded: xpAmount,
+      spinnerSegmentIndex,
+      nextAvailableTime: new Date(today.getTime() + 24 * 60 * 60 * 1000).toISOString()
+    });
+  } catch (error) {
+    console.error('Error processing daily check-in:', error);
+    res.status(500).json({ error: 'Failed to process daily check-in' });
+  }
+});
+
+// Reset daily task
+router.post('/reset-daily-task', authenticateToken, isAdmin, async (req, res) => {
+  const { userId } = req.body;
+  
+  if (!userId) {
+    return res.status(400).json({ error: 'userId is required' });
+  }
+
+  try {
+    const task = await Task.findOne({
+      where: {
+        user_id: userId,
+        task_id: 'daily_checkin'
+      }
+    });
+
+    if (task) {
+      console.log('Before task reset:', {
+        taskId: task.task_id,
+        completed: task.completed,
+        nextClaimTime: task.next_claim_time
+      });
+      
+      task.completed = false;
+      task.next_claim_time = null;
+      await task.save();
+      
+      console.log('After task reset:', {
+        taskId: task.task_id,
+        completed: task.completed,
+        nextClaimTime: task.next_claim_time
+      });
+      
+      // Clear last daily check-in from user table
+      const user = await User.findByPk(userId);
+      if (user) {
+        console.log('Before user reset:', {
+          userId: user.id,
+          lastDailyCheckin: user.last_daily_checkin
+        });
+        
+        user.last_daily_checkin = null;
+        await user.save();
+        
+        console.log('After user reset:', {
+          userId: user.id,
+          lastDailyCheckin: user.last_daily_checkin
+        });
+      }
+      
+      return res.json({ 
+        success: true,
+        message: 'Daily check-in task reset successfully'
+      });
+    } else {
+      return res.status(404).json({ 
+        error: 'Daily check-in task not found for user'
+      });
+    }
+  } catch (error) {
+    console.error('Error resetting daily check-in task:', error);
+    return res.status(500).json({ 
+      error: 'Failed to reset daily check-in task',
+      details: error.message
+    });
+  }
+});
+
+// Admin endpoint to reset any task for a user
+router.post('/reset-task', authenticateToken, isAdmin, async (req, res) => {
+  const { userId, taskId } = req.body;
+  
+  if (!userId || !taskId) {
+    return res.status(400).json({ error: 'userId and taskId are required' });
+  }
+
+  try {
+    console.log(`Admin requested reset of task ${taskId} for user ${userId}`);
+    
+    // Find the task
+    const task = await Task.findOne({
+      where: {
+        user_id: userId,
+        task_id: taskId
+      }
+    });
+
+    if (!task) {
+      return res.status(404).json({ error: `Task ${taskId} not found for user ${userId}` });
+    }
+
+    // Reset the task
+    console.log('Before task reset:', {
+      taskId: task.task_id,
+      completed: task.completed,
+      nextClaimTime: task.next_claim_time
+    });
+    
+    task.completed = false;
+    task.next_claim_time = null;
+    await task.save();
+    
+    console.log('After task reset:', {
+      taskId: task.task_id,
+      completed: task.completed,
+      nextClaimTime: task.next_claim_time
+    });
+    
+    // For specific tasks, we may need additional resets
+    if (taskId === 'daily_checkin') {
+      // Clear last daily check-in from user table
+      const user = await User.findByPk(userId);
+      if (user) {
+        user.last_daily_checkin = null;
+        await user.save();
+      }
+    }
+    
+    return res.json({ 
+      success: true, 
+      message: `Task ${taskId} reset successfully for user ${userId}`
+    });
+  } catch (error) {
+    console.error('Error resetting task:', error);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// Reset daily tasks
+router.post('/reset-daily', authenticateToken, isAdmin, async (req, res) => {
+  try {
+    const now = new Date();
+    await Task.update(
+      { 
+        completed: false,
+        next_claim_time: null
+      },
+      {
+        where: {
+          type: 'daily',
+          next_claim_time: { [Op.lt]: now }
+        }
+      }
+    );
+    res.json({ message: 'Daily tasks reset successfully' });
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+module.exports = router;

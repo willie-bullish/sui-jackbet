@@ -1,0 +1,141 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html, body {
+    @apply h-full w-full m-0 p-0;
+  }
+
+  body {
+    @apply bg-betting-dark text-gray-100 min-h-screen;
+    background-image: 
+      radial-gradient(circle at 0% 0%, rgba(59, 130, 246, 0.15) 0, transparent 50%),
+      radial-gradient(circle at 100% 0%, rgba(139, 92, 246, 0.15) 0, transparent 50%),
+      radial-gradient(circle at 100% 100%, rgba(236, 72, 153, 0.15) 0, transparent 50%),
+      radial-gradient(circle at 0% 100%, rgba(14, 165, 233, 0.15) 0, transparent 50%);
+    background-attachment: fixed;
+  }
+
+  #root {
+    @apply h-full w-full;
+  }
+
+  h1 {
+    @apply text-4xl font-bold text-white font-display;
+  }
+
+  h2 {
+    @apply text-3xl font-semibold text-gray-100 font-display;
+  }
+
+  h3 {
+    @apply text-2xl font-semibold text-gray-200 font-display;
+  }
+}
+
+@layer components {
+  /* Buttons */
+  .btn-primary {
+    @apply bg-gradient-betting text-white py-2.5 px-5 rounded-lg 
+           hover:shadow-glow-blue
+           focus:outline-none focus:ring-2 focus:ring-primary-400 focus:ring-offset-2 focus:ring-offset-betting-dark
+           transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed
+           shadow-lg hover:shadow-xl font-medium;
+  }
+
+  .btn-secondary {
+    @apply bg-betting-card/80 text-gray-100 py-2.5 px-5 rounded-lg hover:bg-betting-card 
+           focus:outline-none focus:ring-2 focus:ring-gray-500 focus:ring-offset-2 focus:ring-offset-betting-dark
+           transition-all duration-200 shadow-lg backdrop-blur-sm border border-betting-border/30
+           hover:border-betting-border/50;
+  }
+
+  .btn-danger {
+    @apply bg-gradient-lose text-white py-2.5 px-5 rounded-lg 
+           hover:shadow-glow
+           focus:outline-none focus:ring-2 focus:ring-red-400 focus:ring-offset-2 focus:ring-offset-betting-dark
+           transition-all duration-200 shadow-lg hover:shadow-xl font-medium;
+  }
+
+  /* Forms */
+  .input-field {
+    @apply w-full px-4 py-2.5 bg-betting-card/80 backdrop-blur-sm border border-betting-border/50 rounded-lg 
+           text-gray-100 placeholder-gray-500
+           focus:ring-2 focus:ring-betting-highlight focus:border-betting-highlight
+           disabled:bg-betting-card/30 disabled:cursor-not-allowed
+           transition-all duration-200;
+  }
+
+  .form-label {
+    @apply block text-sm font-medium text-gray-300 mb-2;
+  }
+
+  .form-error {
+    @apply text-sm text-red-400 mt-1;
+  }
+
+  /* Cards */
+  .card {
+    @apply bg-gradient-card backdrop-blur-md rounded-xl shadow-lg p-6 
+           hover:shadow-xl hover:shadow-primary-500/5 transition-all duration-200
+           border border-betting-border/30;
+  }
+
+  .card-header {
+    @apply border-b border-betting-border/30 pb-4 mb-4;
+  }
+
+  .card-title {
+    @apply text-xl font-semibold text-white font-display;
+  }
+
+  /* Layout */
+  .container {
+    @apply max-w-7xl mx-auto px-4 sm:px-6 lg:px-8;
+  }
+
+  .section {
+    @apply py-12;
+  }
+
+  .section-title {
+    @apply text-2xl font-bold text-white mb-6 font-display;
+  }
+
+  /* Navigation */
+  .nav-link {
+    @apply text-gray-300 hover:text-betting-highlight transition-colors duration-200 font-medium;
+  }
+
+  .nav-link-active {
+    @apply text-betting-highlight font-medium;
+  }
+
+  /* Badges */
+  .badge {
+    @apply inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium;
+  }
+
+  .badge-success {
+    @apply bg-betting-win/20 text-betting-win;
+  }
+
+  .badge-warning {
+    @apply bg-betting-draw/20 text-betting-draw;
+  }
+
+  .badge-danger {
+    @apply bg-betting-lose/20 text-betting-lose;
+  }
+
+  /* Glass Effect */
+  .glass {
+    @apply bg-betting-card/70 backdrop-blur-md border border-betting-border/30;
+  }
+
+  /* Gradient Text */
+  .gradient-text {
+    @apply bg-clip-text text-transparent bg-gradient-betting;
+  }
+}
